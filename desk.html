@@ -1640,6 +1640,20 @@ function toggleVisitConfirmed(customerId, date, session){
   syncCustomer(c);
   renderTimelineBody();
 }
+function cancelCheckin(customerId, date, session){
+  if(isViewer()){ showToast('열람 전용 모드에서는 취소할 수 없어요'); return; }
+  if(date!==todayStr()){ showToast('오늘 출석만 취소할 수 있어요'); return; }
+  const c = customers.find(x=>x.id===customerId);
+  if(!c) return;
+  const idx = c.visits.findIndex(x=>x.date===date && x.session===session);
+  if(idx<0){ showToast('해당 출석 기록을 찾지 못했어요'); return; }
+  const v = c.visits[idx];
+  if(!confirm(`${c.name}님의 오늘 ${session} 출석(${v.time||''})을 취소할까요?\n\n취소하면 이 출석 기록이 삭제돼요.`)) return;
+  c.visits.splice(idx,1);
+  syncCustomer(c);
+  showToast(`${c.name}님 ${session} 출석을 취소했어요`);
+  renderTimelineBody();
+}
 function renderTimeline(){
   document.getElementById('main').innerHTML = `
     <h2 class="section-title">시간대별 출석 (30분 단위)</h2>
@@ -1671,6 +1685,7 @@ function renderTimelineBody(){
         <span style="display:flex; align-items:center; gap:8px;">
           <span class="t">${v.time||''}</span>
           <button class="btn-mini" style="background:${v.confirmed?'#7BAE7F':'#ccc'};" onclick="event.stopPropagation(); toggleVisitConfirmed('${v.cust.id}','${v.date}','${v.session}')">${v.confirmed?'✅ 확인됨':'⬜ 확인'}</button>
+          ${(v.date===todayStr() && !isViewer())?`<button class="btn-mini" style="background:#C0392B;" onclick="event.stopPropagation(); cancelCheckin('${v.cust.id}','${v.date}','${v.session}')">취소</button>`:''}
         </span>
       </div>`).join('')}
     </div>`;
