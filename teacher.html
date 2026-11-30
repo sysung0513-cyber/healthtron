@@ -169,7 +169,15 @@ let currentTab = 'home';
 let checkinSession = '오전';
 
 const HEALTH_TAGS = ["혈액순환","무릎/관절","수면","혈압","소화","기타"];
-const MODELS = ["JZ9000","LX9000","HC9000","LX4000"];
+const MODEL_PRICES = {"JZ9000":17000000, "LX9000":12000000, "HC9000":8000000, "N4000":5000000}; // 기종별 고정 단가(원)
+const MODELS = Object.keys(MODEL_PRICES);
+// 구매 목록: c.purchases([{date,model}])가 있으면 그것을, 없으면 예전 방식(purchaseDate/purchaseModel) 1건을 구매로 인정
+function getPurchases(c){
+  if(Array.isArray(c.purchases) && c.purchases.length) return c.purchases.filter(p=>p && p.date);
+  if(c.purchased && c.purchaseDate) return [{date:c.purchaseDate, model:c.purchaseModel||''}];
+  return [];
+}
+function fmtWon(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
 
 const KOREAN_HOLIDAYS = new Set([
   "2026-01-01","2026-02-16","2026-02-17","2026-02-18","2026-03-02",
@@ -1182,13 +1190,14 @@ function renderStatsBody(){
   const uniqueTrialIds = new Set(trialVisits.map(v=>v.cust.id));
   const newCustomers = customers.filter(c=>c.firstVisit && inStatRange(c.firstVisit));
   const referredNew = newCustomers.filter(c=>c.referrer);
-  const purchasedInRange = customers.filter(c=>c.purchased && c.purchaseDate && inStatRange(c.purchaseDate));
+  const salesInRange = customers.flatMap(c=>getPurchases(c).filter(p=>inStatRange(p.date)).map(p=>({...p, cust:c})));
   const amCount = visitsInRange.filter(v=>v.session==='오전').length;
   const pmCount = visitsInRange.filter(v=>v.session==='오후').length;
   const calciumInRange = customers.filter(c=>c.calciumDate && inStatRange(c.calciumDate));
 
   const modelCount = {}; MODELS.forEach(m=>modelCount[m]=0);
-  purchasedInRange.forEach(c=>{ if(c.purchaseModel) modelCount[c.purchaseModel] = (modelCount[c.purchaseModel]||0)+1; });
+  let unknownModelCount = 0;
+  salesInRange.forEach(s=>{ if(s.model in MODEL_PRICES) modelCount[s.model]++; else unknownModelCount++; });
 
   const today = todayStr();
   const thisMonthPrefix = today.slice(0,7);
@@ -1232,6 +1241,7 @@ function renderStatsBody(){
     </div>
     <div class="card"><h3>모델별 구매 현황</h3>
       ${MODELS.map(m=>`<div class="row"><span class="sub">${m}</span><span>${modelCount[m]}대</span></div>`).join('')}
+      ${unknownModelCount?`<div class="row"><span class="sub">기종 미입력/목록 외</span><span>${unknownModelCount}건</span></div>`:''}
     </div>
     <div class="card"><h3>💊 칼슘 구매 현황</h3>
       <div class="row"><span class="sub">이 기간 칼슘 구매</span><span>${calciumInRange.length}명</span></div>

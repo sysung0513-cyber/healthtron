@@ -215,7 +215,15 @@ let currentTab = 'home';
 let checkinSession = '오전';
 
 const HEALTH_TAGS = ["혈액순환","무릎/관절","수면","혈압","소화","기타"];
-const MODELS = ["JZ9000","LX9000","HC9000","LX4000"];
+const MODEL_PRICES = {"JZ9000":17000000, "LX9000":12000000, "HC9000":8000000, "N4000":5000000}; // 기종별 고정 단가(원)
+const MODELS = Object.keys(MODEL_PRICES);
+// 구매 목록: c.purchases([{date,model}])가 있으면 그것을, 없으면 예전 방식(purchaseDate/purchaseModel) 1건을 구매로 인정
+function getPurchases(c){
+  if(Array.isArray(c.purchases) && c.purchases.length) return c.purchases.filter(p=>p && p.date);
+  if(c.purchased && c.purchaseDate) return [{date:c.purchaseDate, model:c.purchaseModel||''}];
+  return [];
+}
+function fmtWon(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
 
 const KOREAN_HOLIDAYS = new Set([
   "2026-01-01","2026-02-16","2026-02-17","2026-02-18","2026-03-02",
@@ -501,6 +509,7 @@ async function fetchCustomersFromSheet(){
       fiveManDate: cleanDateStr(c.fiveManDate),
       trialStart: cleanDateStr(c.trialStart),
       purchaseDate: cleanDateStr(c.purchaseDate),
+      purchases: (Array.isArray(c.purchases)?c.purchases:[]).map(p=>({date: cleanDateStr(p.date), model: String(p.model||'').trim()})).filter(p=>p.date),
       firstVisit: cleanDateStr(c.firstVisit),
       visits,
       calciumPurchases,
@@ -1027,7 +1036,7 @@ function renderCustomerItems(){
 }
 
 function openCustomerForm(existing){
-  const c = existing || {id:uid(), name:'', phone:'', birth:'', healthTag:'', referrer:'', referralBenefitUsed:false, trialDisplay:false, trialStart:'', purchased:false, purchaseDate:'', purchaseModel:'', calciumDate:'', calciumPurchases:[], memo:'', firstVisit: todayStr(), visits:[], threeManStart:'', fiveManDate:''};
+  const c = existing || {id:uid(), name:'', phone:'', birth:'', healthTag:'', referrer:'', referralBenefitUsed:false, trialDisplay:false, trialStart:'', purchased:false, purchaseDate:'', purchaseModel:'', purchases:[], calciumDate:'', calciumPurchases:[], memo:'', firstVisit: todayStr(), visits:[], threeManStart:'', fiveManDate:''};
   const isNew = !existing;
   const wrap = document.createElement('div');
   wrap.className='modal-bg';
@@ -1040,6 +1049,15 @@ function openCustomerForm(existing){
       <label class="field"><span>생년월일</span><input type="date" id="f-birth" value="${c.birth}"></label>
       <label class="field"><span>소개한 사람</span><input type="text" id="f-referrer" value="${c.referrer}"></label>
       <div class="check-field"><input type="checkbox" id="f-purchased" ${c.purchased?'checked':''}><label for="f-purchased">치료기 구매 완료 (VIP 등록)</label></div>
+      <label class="field"><span>🛒 치료기 구매 내역</span></label>
+      <div class="card" style="margin-top:-6px; margin-bottom:14px;">
+        <div id="f-purchase-list"></div>
+        <div style="display:flex; gap:6px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+          <input type="date" id="f-pdate" value="${todayStr()}" style="flex:1; min-width:130px;">
+          <select id="f-pmodel" style="flex:1; min-width:110px;"><option value="">기종 선택</option>${MODELS.map(m=>`<option value="${m}">${m}</option>`).join('')}</select>
+          <button class="btn-mini" type="button" onclick="addFormPurchase()">+ 구매 추가</button>
+        </div>
+      </div>
       <label class="field"><span>💊 칼슘 구매 내역 (누적 ${(c.calciumPurchases||[]).length}개)</span></label>
       <div class="card" style="margin-top:-6px; margin-bottom:14px;">
         ${(c.calciumPurchases||[]).length ? (c.calciumPurchases||[]).map((d,i)=>({d,i})).sort((a,b)=>b.d.localeCompare(a.d)).map(x=>`
@@ -1052,6 +1070,33 @@ function openCustomerForm(existing){
       ${!isNew?`<button class="btn btn-ghost btn-block" style="margin-top:10px;" onclick="if(confirm('정말 삭제할까요?')){deleteCustomer('${c.id}'); this.closest('.modal-bg').remove();}">고객 삭제</button>`:''}
     </div>`;
   document.body.appendChild(wrap);
+  window._formPurchases = getPurchases(c).map(p=>({date:p.date, model:p.model}));
+  renderFormPurchases();
+}
+function renderFormPurchases(){
+  const box = document.getElementById('f-purchase-list');
+  if(!box) return;
+  const list = window._formPurchases || [];
+  box.innerHTML = list.length ? list.map((p,i)=>({p,i})).sort((a,b)=>b.p.date.localeCompare(a.p.date)).map(x=>`
+    <div class="row"><span class="sub">${x.p.date} · ${x.p.model||'기종 미입력'}</span><button class="btn-mini" type="button" style="background:#E8B4B8;" onclick="removeFormPurchase(${x.i})">삭제</button></div>
+  `).join('') : '<div class="empty">구매 내역이 없어요</div>';
+}
+function addFormPurchase(){
+  const date = document.getElementById('f-pdate').value;
+  const model = document.getElementById('f-pmodel').value;
+  if(!date){ alert('계약일을 입력해주세요.'); return; }
+  if(!model){ alert('구매 기종을 선택해주세요.'); return; }
+  (window._formPurchases = window._formPurchases || []).push({date, model});
+  document.getElementById('f-purchased').checked = true;
+  document.getElementById('f-pmodel').value = '';
+  renderFormPurchases();
+}
+function removeFormPurchase(i){
+  const p = (window._formPurchases||[])[i];
+  if(!p) return;
+  if(!confirm(`${p.date} ${p.model||''} 구매 기록을 삭제할까요?`)) return;
+  window._formPurchases.splice(i,1);
+  renderFormPurchases();
 }
 function saveCustomer(id, isNew){
   if(isViewer()){ showToast('열람 전용 모드에서는 저장할 수 없어요'); return; }
@@ -1065,9 +1110,15 @@ function saveCustomer(id, isNew){
     purchased: document.getElementById('f-purchased').checked,
     memo: document.getElementById('f-memo').value,
   };
+  const fp = (window._formPurchases||[]).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(!data.purchased && fp.length){ alert('구매 내역이 있어서 VIP 해제를 할 수 없어요.\n해제하시려면 먼저 구매 내역을 삭제해주세요.'); return; }
+  data.purchases = fp;
+  // 예전 칸(purchaseDate/purchaseModel)은 가장 최근 구매로 맞춰둠 (이전 버전 앱과의 호환용)
+  data.purchaseDate = fp.length ? fp[fp.length-1].date : '';
+  data.purchaseModel = fp.length ? fp[fp.length-1].model : '';
   let saved;
   if(isNew){
-    const base = {healthTag:'', referralBenefitUsed:false, trialDisplay:false, trialStart:'', purchaseDate:'', purchaseModel:'', threeManStart:'', fiveManDate:'', improvementRatings:{}};
+    const base = {healthTag:'', referralBenefitUsed:false, trialDisplay:false, trialStart:'', purchaseDate:'', purchaseModel:'', purchases:[], threeManStart:'', fiveManDate:'', improvementRatings:{}};
     const firstVisitInput = document.getElementById('f-firstvisit');
     const firstVisit = (firstVisitInput && firstVisitInput.value) ? firstVisitInput.value : todayStr();
     saved = {...base, ...data, firstVisit, visits:[], calciumPurchases:[]};
@@ -1527,14 +1578,16 @@ function renderStatsBody(){
   const uniqueTrialIds = new Set(trialVisits.map(v=>v.cust.id));
   const newCustomers = customers.filter(c=>c.firstVisit && inStatRange(c.firstVisit));
   const referredNew = newCustomers.filter(c=>c.referrer);
-  const purchasedInRange = customers.filter(c=>c.purchased && c.purchaseDate && inStatRange(c.purchaseDate));
+  const salesInRange = customers.flatMap(c=>getPurchases(c).filter(p=>inStatRange(p.date)).map(p=>({...p, cust:c}))).sort((a,b)=>a.date.localeCompare(b.date));
   const amCount = visitsInRange.filter(v=>v.session==='오전').length;
   const pmCount = visitsInRange.filter(v=>v.session==='오후').length;
   const calciumTxCount = customers.reduce((sum,c)=>sum+(c.calciumPurchases||[]).filter(d=>inStatRange(d)).length, 0);
   const calciumCustCount = customers.filter(c=>(c.calciumPurchases||[]).some(d=>inStatRange(d))).length;
 
   const modelCount = {}; MODELS.forEach(m=>modelCount[m]=0);
-  purchasedInRange.forEach(c=>{ if(c.purchaseModel) modelCount[c.purchaseModel] = (modelCount[c.purchaseModel]||0)+1; });
+  let unknownModelCount = 0;
+  salesInRange.forEach(s=>{ if(s.model in MODEL_PRICES) modelCount[s.model]++; else unknownModelCount++; });
+  const totalSales = salesInRange.reduce((sum,s)=>sum+(MODEL_PRICES[s.model]||0),0);
 
   // 오늘 등록(첫방문)한 달 / 지난 달 등록 고객 중, 오늘 실제로 나온 고객 수
   const today = todayStr();
@@ -1578,7 +1631,14 @@ function renderStatsBody(){
       <div class="row"><span class="sub">소개 유입</span><span>${referredNew.length}명 / 전체 신규 ${newCustomers.length}명</span></div>
     </div>
     <div class="card"><h3>모델별 구매 현황</h3>
-      ${MODELS.map(m=>`<div class="row"><span class="sub">${m}</span><span>${modelCount[m]}대</span></div>`).join('')}
+      ${MODELS.map(m=>`<div class="row"><span class="sub">${m}</span><span>${modelCount[m]}대 · ${fmtWon(modelCount[m]*MODEL_PRICES[m])}</span></div>`).join('')}
+      ${unknownModelCount?`<div class="row"><span class="sub">기종 미입력/단가 없음</span><span>${unknownModelCount}건 (매출 제외)</span></div>`:''}
+    </div>
+    <div class="card" style="border:2px solid var(--amber-light);"><h3>💰 매출 요약 (${statRangeLabel()})</h3>
+      <div class="row"><span class="sub">총 계약 건수</span><span>${salesInRange.length}건</span></div>
+      <div class="row"><span class="sub">총 매출</span><span style="font-weight:700;">${fmtWon(totalSales)}</span></div>
+      ${salesInRange.length ? `<div style="margin-top:8px;">${salesInRange.map(s=>`<div class="row"><span class="sub">${s.date} · ${s.cust.name}</span><span>${s.model||'기종 미입력'}</span></div>`).join('')}</div>` : '<div class="empty">이 기간 계약 내역이 없어요</div>'}
+      <div class="sub" style="margin-top:8px; font-size:12px; color:var(--muted);">※ 기종별 정해진 단가로 계산한 금액이에요 (실제 할인 반영 안 됨).</div>
     </div>
     <div class="card"><h3>💊 칼슘 구매 현황</h3>
       <div class="row"><span class="sub">이 기간 칼슘 구매</span><span>${calciumTxCount}개 (${calciumCustCount}명)</span></div>
