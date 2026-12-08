@@ -28,6 +28,7 @@
   .tabbtn{flex:1; padding:12px 4px 10px; text-align:center; border:none; background:none; font-family:'Noto Sans KR',sans-serif; font-size:11px; color:var(--muted); cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px;}
   .tabbtn .ic{font-size:19px;}
   .tabbtn.active{color:var(--teal); font-weight:700;}
+  @media (max-width:480px){ .tabbtn{padding:10px 1px 8px; font-size:9.5px; letter-spacing:-0.4px; white-space:nowrap;} .tabbtn .ic{font-size:17px;} } /* 탭 8개가 폰 화면에 한 줄로 들어가도록 */
   h2.section-title{font-family:'Gowun Dodum', sans-serif; font-size:19px; color:var(--teal); margin-bottom:14px; font-weight:400;}
   .grid4{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:22px;}
   .stat{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px;}
@@ -192,6 +193,7 @@
   <button class="tabbtn" data-tab="qr"><span class="ic">▦</span>QR발급</button>
   <button class="tabbtn" data-tab="stats"><span class="ic">📊</span>통계</button>
   <button class="tabbtn" data-tab="risk"><span class="ic">🚦</span>관리대상</button>
+  <button class="tabbtn" data-tab="vip"><span class="ic">💜</span>VIP</button>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -637,7 +639,7 @@ document.querySelectorAll('.tabbtn').forEach(b=>{
   b.addEventListener('click', ()=>{ currentTab=b.dataset.tab; render(); scheduleGlobalScanRefocus(); });
 });
 if(isViewer()){
-  document.querySelectorAll('.tabbtn[data-tab="checkin"], .tabbtn[data-tab="qr"]').forEach(b=> b.style.display='none');
+  document.querySelectorAll('.tabbtn[data-tab="checkin"], .tabbtn[data-tab="qr"], .tabbtn[data-tab="vip"]').forEach(b=> b.style.display='none');
 }
 
 /* ---------------- 전역 QR 스캔 자동 포커스 관리 ----------------
@@ -671,6 +673,7 @@ function render(){
   else if(currentTab==='qr') renderQrPicker();
   else if(currentTab==='stats') renderStats();
   else if(currentTab==='risk') renderRisk();
+  else if(currentTab==='vip') renderVip();
 }
 
 /* ---------------- 홈 대시보드 ---------------- */
@@ -859,6 +862,7 @@ async function autoSetSessionByTime(){
   if(checkinSession !== target){
     checkinSession = target;
     if(currentTab==='checkin') renderCheckin();
+    else if(currentTab==='vip') renderVip();
   }
 }
 /* ---------------- QR 스캔 입력 처리 (물리 키 위치 기반) ----------------
@@ -956,6 +960,7 @@ function doCheckin(id){
   if(s) s.value='';
   renderCheckinResults();
   renderCheckinLog();
+  if(currentTab==='vip'){ vipQuery=''; const vs=document.getElementById('vipSearch'); if(vs) vs.value=''; refreshVip(); }
   refocusScan();
 
   // 생일 안내는 목록의 "🎂 생일" 배지로 확인 가능. 확인 버튼이 필요한 별도 팝업은
@@ -1046,7 +1051,7 @@ function openCustomerForm(existing){
       <div class="modal-title"><h3>${isNew?'신규 고객 등록':'고객 정보 수정'}</h3><button class="close-x" onclick="this.closest('.modal-bg').remove()">✕</button></div>
       <label class="field"><span>이름 *</span><input type="text" id="f-name" value="${c.name}"></label>
       <label class="field"><span>전화번호 *</span><input type="text" id="f-phone" value="${c.phone}" placeholder="010-0000-0000"></label>
-      ${isNew?`<label class="field"><span>등록일 (오늘이 아니면 직접 바꿔주세요)</span><input type="date" id="f-firstvisit" value="${todayStr()}"></label>`:''}
+      <label class="field"><span>${isNew?'등록일 (오늘이 아니면 직접 바꿔주세요)':'최초 등록일 (잘못 입력했을 때만 바꿔주세요)'}</span><input type="date" id="f-firstvisit" max="${todayStr()}" value="${isNew?todayStr():(c.firstVisit||'')}"></label>
       <label class="field"><span>생년월일</span><input type="date" id="f-birth" value="${c.birth}"></label>
       <label class="field"><span>소개한 사람</span><input type="text" id="f-referrer" value="${c.referrer}"></label>
       <div class="check-field"><input type="checkbox" id="f-purchased" ${c.purchased?'checked':''}><label for="f-purchased">치료기 구매 완료 (VIP 등록)</label></div>
@@ -1117,6 +1122,17 @@ function saveCustomer(id, isNew){
   // 예전 칸(purchaseDate/purchaseModel)은 가장 최근 구매로 맞춰둠 (이전 버전 앱과의 호환용)
   data.purchaseDate = fp.length ? fp[fp.length-1].date : '';
   data.purchaseModel = fp.length ? fp[fp.length-1].model : '';
+  const fvEl = document.getElementById('f-firstvisit');
+  if(fvEl){
+    const nv = fvEl.value;
+    if(!isNew && !nv){ alert('최초 등록일을 입력해주세요.'); return; }
+    if(nv && nv > todayStr()){ alert('최초 등록일은 오늘 이후로 입력할 수 없어요.'); return; }
+    if(!isNew){
+      const old = (customers.find(x=>x.id===id)||{}).firstVisit || '';
+      if(nv !== old && !confirm(`최초 등록일을 ${old||'(없음)'} → ${nv} 로 바꿀까요?\n\n체험 만료일과 신규 고객 통계가 함께 바뀌어요.`)) return;
+      data.firstVisit = nv;
+    }
+  }
   let saved;
   if(isNew){
     const base = {healthTag:'', referralBenefitUsed:false, trialDisplay:false, trialStart:'', purchaseDate:'', purchaseModel:'', purchases:[], threeManStart:'', fiveManDate:'', improvementRatings:{}};
@@ -1715,8 +1731,66 @@ function cancelCheckin(customerId, date, session){
   c.visits.splice(idx,1);
   syncCustomer(c);
   showToast(`${c.name}님 ${session} 출석을 취소했어요`);
-  renderTimelineBody();
+  if(currentTab==='vip') refreshVip(); else renderTimelineBody();
 }
+/* ---------------- VIP 탭: VIP 고객만 가나다 순으로, 이름을 누르면 출석 ---------------- */
+let vipQuery = '';
+function vipSorted(){
+  return customers.filter(c=>c.purchased).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+}
+function renderVip(){
+  document.getElementById('main').innerHTML = `
+    <h2 class="section-title">💜 VIP 출석</h2>
+    <div class="session-pick">
+      <button class="${checkinSession==='오전'?'sel':''}" onclick="setVipSession('오전')">☀️ 오전</button>
+      <button class="${checkinSession==='오후'?'sel':''}" onclick="setVipSession('오후')">🌤 오후</button>
+    </div>
+    <div class="card"><div class="row"><span class="sub">${todayStr()} 오늘 VIP 출석</span><span id="vipCount" style="font-weight:700;"></span></div></div>
+    <div class="searchbar"><input type="text" id="vipSearch" placeholder="이름으로 찾기" autocomplete="off" oninput="vipQuery=this.value; renderVipList()"></div>
+    <div id="vipList"></div>
+  `;
+  const vs = document.getElementById('vipSearch'); if(vs) vs.value = vipQuery;
+  refreshVip();
+}
+function setVipSession(s){ checkinSession = s; sessionManuallySet = true; renderVip(); }
+function refreshVip(){
+  const today = todayStr();
+  const vips = vipSorted();
+  const cnt = vips.filter(c=>c.visits.some(v=>v.date===today)).length;
+  const el = document.getElementById('vipCount');
+  if(el) el.textContent = `${cnt}명 / 전체 ${vips.length}명`;
+  renderVipList();
+}
+function renderVipList(){
+  const box = document.getElementById('vipList');
+  if(!box) return;
+  const today = todayStr();
+  const q = vipQuery.trim();
+  const qd = q.replace(/\D/g,'');
+  let list = vipSorted();
+  if(q) list = list.filter(c=> c.name.includes(q) || (qd && c.phone.replace(/\D/g,'').includes(qd)));
+  if(!list.length){
+    box.innerHTML = '<div class="empty">' + (q ? '검색 결과가 없어요' : 'VIP 고객이 없어요. 고객관리에서 "치료기 구매 완료"를 체크하면 여기에 나와요') + '</div>';
+    return;
+  }
+  box.innerHTML = list.map(c=>{
+    const todayVisit = c.visits.find(v=>v.date===today);
+    const last4 = c.phone.replace(/\D/g,'').slice(-4);
+    if(todayVisit){
+      return `<div class="cust-item" style="opacity:0.8;">
+        <div class="info"><div class="nm">${c.name} <span class="badge vip">VIP</span></div><div class="meta">${last4} · ${todayVisit.session} ${todayVisit.time||''} 출석 완료</div></div>
+        <span style="display:flex; align-items:center; gap:6px;"><span class="badge">✅ 출석완료</span>${!isViewer()?`<button class="btn-mini" style="background:#C0392B;" onclick="event.stopPropagation(); cancelCheckin('${c.id}','${todayVisit.date}','${todayVisit.session}')">취소</button>`:''}</span>
+      </div>`;
+    }
+    const past = c.visits.map(v=>v.date).filter(d=>d<today).sort();
+    const lastTxt = past.length ? '마지막 방문 ' + past[past.length-1].slice(5).replace('-','/') : '방문 기록 없음';
+    return `<div class="cust-item" onclick="doCheckin('${c.id}')">
+      <div class="info"><div class="nm">${c.name} <span class="badge vip">VIP</span></div><div class="meta">${last4} · ${lastTxt}</div></div>
+      <span class="badge amber">탭해서 출석</span>
+    </div>`;
+  }).join('');
+}
+
 function renderTimeline(){
   document.getElementById('main').innerHTML = `
     <h2 class="section-title">시간대별 출석 (30분 단위)</h2>
@@ -1727,8 +1801,9 @@ function renderTimeline(){
 }
 function renderTimelineBody(){
   const box = document.getElementById('timelineBody');
-  const visits = customers.flatMap(c=>c.visits.filter(v=>v.date===timelineDate).map(v=>({...v, cust:c})));
-  if(!visits.length){ box.innerHTML = '<div class="empty">이 날짜에 출석한 고객이 없어요</div>'; return; }
+  // VIP 고객은 이 목록에 표시하지 않음 (VIP 탭에서 확인·취소). 출석 기록과 통계에는 그대로 반영됨
+  const visits = customers.filter(c=>!c.purchased).flatMap(c=>c.visits.filter(v=>v.date===timelineDate).map(v=>({...v, cust:c})));
+  if(!visits.length){ box.innerHTML = '<div class="empty">이 날짜에 출석한 고객이 없어요 (VIP는 VIP 탭에서 확인해요)</div>'; return; }
 
   const groups = {};
   visits.forEach(v=>{
